@@ -9,7 +9,7 @@ Look up any Star Citizen citizen by handle and get their public RSI profile back
 ## Use
 
 ```bash
-curl -H "Authorization: Bearer $API_KEY" https://<your-worker>/citizens/ExampleCitizen
+curl -H "Authorization: Bearer <your-key>" https://<your-worker>/citizens/ExampleCitizen
 ```
 
 A handle is letters, digits, `-` and `_`, up to 60 characters, in any case: the answer spells it as RSI does. Every value below is made up.
@@ -55,7 +55,7 @@ Always `{ "error": "…" }`, with `handle` once it is valid.
 | 404 | `unknown_route` | Any path but `/citizens/{handle}` |
 | 405 | `method_not_allowed` | Anything but `GET` |
 | 429 | `rsi_rate_limited` | RSI asked to slow down |
-| 500 | `not_configured` | The `API_KEY` secret is missing |
+| 500 | `not_configured` | No `KEY_<NAME>` secret holds a key of 16 characters or more |
 | 500 | `internal` | Anything unexpected; the error goes to Workers Logs |
 | 502 | `rsi_unavailable` | RSI failed or took over 10 s |
 | 502 | `rsi_changed` | RSI answered, but its page no longer reads as a profile |
@@ -64,8 +64,8 @@ Always `{ "error": "…" }`, with `handle` once it is valid.
 
 - **Never cached.** Each lookup reads RSI anew: the profile, its Organizations tab and the avatar. Requests to RSI go out with `cache: 'no-store'`, and every answer carries `Cache-Control: no-store`.
 - **Says who it is.** RSI sees every request as `Citicheck/1.0 (+https://github.com/guimadaleno/citicheck)`, never signed in.
-- **Private by default.** Only callers with the `API_KEY` secret get an answer, so a deployment never turns into an open scraper.
-- **Logged.** Each call leaves one line in Workers Logs, the Worker's Observability tab in the Cloudflare dashboard: `{ handle, status, outcome, rsi_status, ms }`, `outcome` being `found`, `probation`, `not_found`, `invalid`, `unauthorized` or `error`. Cloudflare keeps them 3 days on the Free plan, 7 on Paid. The key is never logged.
+- **Private by default.** Only callers holding a key get an answer, so a deployment never turns into an open scraper. Each caller has a secret of its own, `KEY_<NAME>`, given and revoked without touching the others.
+- **Logged.** Each call leaves one line in Workers Logs, the Worker's Observability tab in the Cloudflare dashboard: `{ caller, handle, status, outcome, rsi_status, ms }`. `caller` is the `<NAME>` of the key used, in lowercase; `outcome` is `found`, `probation`, `not_found`, `invalid`, `unauthorized` or `error`. Cloudflare keeps them 3 days on the Free plan, 7 on Paid. The key is never logged.
 
 ## Run your own
 
@@ -75,20 +75,21 @@ You need Node.js 22.12 or later and a Cloudflare account.
 2. Install, make a local key, and run it:
    ```bash
    npm install
-   echo "API_KEY=$(openssl rand -hex 24)" > .dev.vars
+   echo "KEY_LOCAL=$(openssl rand -hex 24)" > .dev.vars
    npm run dev
    ```
 3. In another terminal, in the same folder, try it:
    ```bash
    . ./.dev.vars
-   curl -H "Authorization: Bearer $API_KEY" http://localhost:8787/citizens/croberts68
+   curl -H "Authorization: Bearer $KEY_LOCAL" http://localhost:8787/citizens/croberts68
    ```
-4. Deploy, then give the deployed Worker a key of its own, not the local one, and keep it where your callers can read it:
+4. Deploy, then give each caller a key of its own, not the local one, named after them:
    ```bash
    npm run deploy
-   openssl rand -hex 24          # the new key
-   npx wrangler secret put API_KEY   # paste it when asked
+   openssl rand -hex 24                # the new key: hand it to the caller
+   npx wrangler secret put KEY_ALICE   # paste it when asked
    ```
+   `<NAME>` is capital letters, digits and `_`; a secret named otherwise, or holding fewer than 16 characters, is ignored. `npx wrangler secret delete KEY_ALICE` revokes that key alone.
 
 ## Code
 

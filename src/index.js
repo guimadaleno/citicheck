@@ -1,8 +1,8 @@
 /**
  * Citicheck: GET /citizens/{handle} answers with the citizen's public RSI profile as JSON
  *
- * Callers prove themselves with the API_KEY secret, so the Worker never becomes an open scraper under
- * the name RSI sees. Every call leaves one line in Workers Logs.
+ * Callers prove themselves with a key, so the Worker never becomes an open scraper under the name RSI
+ * sees. Every call leaves one line in Workers Logs, naming the caller.
  */
 
 import { fetchAvatar } from './avatar.js';
@@ -13,12 +13,18 @@ const ROUTE = /^\/citizens\/(.*?)\/?$/;
 
 const HANDLE = /^[A-Za-z0-9_-]{1,60}$/;
 
+// One secret per caller, KEY_<NAME>, so each key is given and revoked on its own
+const KEY_SECRET = /^KEY_([A-Z0-9_]+)$/;
+
+// A shorter value is a mistake, never a key: an empty one would let in a request with no key at all
+const KEY_MIN_LENGTH = 16;
+
 export default
 {
 	async fetch (request, env)
 	{
 		const started = Date.now();
-		const log = { handle: null, status: null, outcome: null, rsi_status: null, ms: null };
+		const log = { caller: null, handle: null, status: null, outcome: null, rsi_status: null, ms: null };
 		let response;
 
 		try
@@ -43,13 +49,17 @@ export default
 
 async function answer (request, env, log)
 {
-	if (!env.API_KEY)
+	const keys = keysOf(env);
+
+	if (!keys.length)
 	{
 		log.outcome = 'error';
 		return json(500, { error: 'not_configured' });
 	}
 
-	if (!await isAuthorized(request, env.API_KEY))
+	log.caller = await callerOf(request, keys);
+
+	if (!log.caller)
 	{
 		log.outcome = 'unauthorized';
 		return json(401, { error: 'unauthorized' });
@@ -134,16 +144,34 @@ async function lookUp (handle)
 }
 
 /**
- * Bearer token against API_KEY, compared as SHA-256 digests so the comparison takes the same time
- * whatever the token
+ * Every KEY_<NAME> secret long enough to be a key, with its caller's name in lowercase
  */
 
-async function isAuthorized (request, key)
+function keysOf (env)
+{
+	return Object.entries(env)
+		.filter(([name, value]) => KEY_SECRET.test(name) && typeof value === 'string' && value.length >= KEY_MIN_LENGTH)
+		.map(([name, value]) => ({ caller: KEY_SECRET.exec(name)[1].toLowerCase(), value }));
+}
+
+/**
+ * The caller whose key is the Bearer token, or null. Compared as SHA-256 digests, against every key
+ * without stopping at a match, so the time taken says nothing about the token.
+ */
+
+async function callerOf (request, keys)
 {
 	const token = /^Bearer\s+(.+)$/i.exec(request.headers.get('Authorization') ?? '')?.[1] ?? '';
-	const [given, expected] = await Promise.all([digest(token), digest(key)]);
+	const given = await digest(token);
+	let caller = null;
 
-	return crypto.subtle.timingSafeEqual(given, expected);
+	for (const key of keys)
+	{
+		if (crypto.subtle.timingSafeEqual(given, await digest(key.value)))
+			caller = key.caller;
+	}
+
+	return caller;
 }
 
 function digest (value)
