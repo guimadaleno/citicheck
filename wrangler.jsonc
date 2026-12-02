@@ -1,0 +1,10 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "citicheck",
+	"main": "src/index.js",
+	"compatibility_date": "2026-11-30",
+	// Workers Logs: one line per call, kept 3 days on the Free plan, 7 on Paid
+	"observability": {
+		"enabled": true
+	}
+}

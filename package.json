@@ -1,0 +1,18 @@
+{
+	"name": "citicheck",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Reads a Star Citizen citizen's public RSI profile and answers with it as JSON",
+	"license": "MIT",
+	"type": "module",
+	"engines": {
+		"node": ">=22.12"
+	},
+	"scripts": {
+		"dev": "wrangler dev",
+		"deploy": "wrangler deploy"
+	},
+	"devDependencies": {
+		"wrangler": "^4.170.0"
+	}
+}
